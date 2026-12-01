@@ -52,7 +52,13 @@ canvas{display:block;image-rendering:pixelated}
 .box b{display:block;font-weight:400;font-size:8px;color:var(--c);margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .box span{font-size:clamp(8px,2.4vw,12px);color:var(--y);display:block;text-align:right;word-break:break-all}
 #next{width:100%;height:auto;aspect-ratio:1}
-#opp{width:100%;height:auto;aspect-ratio:1/2;background:var(--screen)}
+#opp{width:calc(var(--u)*10);height:calc(var(--u)*20);background:var(--screen)}
+/* 대전 중에는 보드 두 개가 나란히 들어가도록 단위 크기를 줄인다 */
+body.vs{--u:clamp(10px,min(2.9vw,3.1vh),24px)}
+.rvscreen{box-shadow:0 0 0 3px #2f8f52,0 0 24px #7ee0a144}
+.tag{position:absolute;top:4px;left:4px;z-index:2;font-size:7px;padding:3px 4px;background:var(--m);color:#fff;pointer-events:none}
+.rvscreen .tag{background:#2f8f52}
+.box b.sub{margin-top:8px}
 .help{font-size:7px;color:var(--dim);line-height:2.2;border:3px solid var(--cab2);padding:5px;background:#000}
 .vsonly{display:none}
 body.vs .vsonly{display:block}
@@ -96,6 +102,7 @@ button:focus-visible{outline:3px solid var(--y)}
     <div class="screen">
       <canvas id="board" width="240" height="480"></canvas>
       <div class="crt"></div>
+      <span class="tag vsonly">YOU</span>
 
       <div class="ov" id="ov">
         <h2 id="ovt">MERRY XMAS</h2>
@@ -130,8 +137,14 @@ SHARE IT WITH A FRIEND</p>
       <div class="box solo"><b>LEVEL</b><span id="lv">1</span></div>
       <div class="box"><b>LINES</b><span id="ln">0</span></div>
       <div class="box"><b>NEXT</b><canvas id="next" width="96" height="96"></canvas></div>
-      <div class="box vsonly"><b id="rvn">RIVAL 0</b><canvas id="opp" width="120" height="240"></canvas></div>
+      <div class="box vsonly"><b id="rvn">RIVAL</b><span id="rvs">0</span><b class="sub">LINES</b><span id="rvl">0</span></div>
       <div class="help">L/R:MOVE<br>UP:ROTATE<br>DOWN:SOFT<br>SPACE:DROP<br>P:PAUSE<br>2:ONLINE</div>
+    </div>
+
+    <div class="screen rvscreen vsonly">
+      <canvas id="opp" width="240" height="480"></canvas>
+      <div class="crt"></div>
+      <span class="tag">RIVAL</span>
     </div>
   </div>
   <div class="pad">
@@ -382,16 +395,24 @@ function boardStr(){
   }));
   return a.map(r => r.join('')).join('');
 }
+// 상대 보드: 내 보드와 같은 크기로 실시간 표시 (떨어지는 블록 포함)
 function drawOpp(){
-  bg(o, 120, 240, 12);
+  bg(o, 240, 480, S);
   const s = rival && typeof rival.b === 'string' && rival.b.length === 200 ? rival.b : '';
   for (let i = 0; i < s.length; i++){
     const ch = s[i]; if (ch === '.') continue;
-    cell(o, i % 10 * 12, (i / 10 | 0) * 12, COL[ch] || '#888', 12);
+    cell(o, i % 10 * S, (i / 10 | 0) * S, COL[ch] || '#888', S);
   }
-  if (rival && played && rival.ov === played){ o.fillStyle = 'rgba(6,4,22,.6)'; o.fillRect(0, 0, 120, 240); }
-  const name = rival ? String(rival.n || 'RIVAL').slice(0, 12) : 'RIVAL';
-  $('rvn').textContent = name + ' ' + (rival ? (+rival.s | 0) : 0);
+  const label = !rival ? 'WAITING' : (played && rival.ov === played) ? 'K.O.' : '';
+  if (label){
+    o.fillStyle = 'rgba(4,14,28,.72)'; o.fillRect(0, 0, 240, 480);
+    o.font = '20px "Press Start 2P", monospace'; o.textAlign = 'center'; o.textBaseline = 'middle';
+    o.fillStyle = '#1f7a3d'; o.fillText(label, 122, 242);
+    o.fillStyle = '#ffd75e'; o.fillText(label, 120, 240);
+  }
+  $('rvn').textContent = rival ? String(rival.n || 'RIVAL').slice(0, 12) : 'RIVAL';
+  $('rvs').textContent = rival ? (+rival.s | 0) : 0;
+  $('rvl').textContent = rival ? (+rival.l | 0) : 0;
 }
 
 // ---------------- online (Firebase Realtime Database) ----------------
@@ -508,7 +529,7 @@ function startVs(r){
   played = r; myRr = r; rng = mulberry32(hashS(code + '|' + r));
   resetBoard(); seenG = 0; myGs = 0; lastB = ''; result = null;
   state = 'play'; hideOverlays(); spawn();
-  myRef.update({ pl: r, rr: r, gr: r, gs: 0, ov: 0, s: 0, b: boardStr() });
+  myRef.update({ pl: r, rr: r, gr: r, gs: 0, ov: 0, s: 0, l: 0, b: boardStr() });
   jingle(7);
 }
 function vsAfterLock(cl){
@@ -519,21 +540,21 @@ function vsAfterLock(cl){
 }
 function vsLose(){
   state = 'over'; beep(120, .5, 'sawtooth', .06);
-  myRef && myRef.update({ ov: played, b: boardStr(), s: score });
+  myRef && myRef.update({ ov: played, b: boardStr(), s: score, l: lines });
   result = ['YOU LOSE', 'SCORE ' + score + ' / RIVAL ' + (rival ? (+rival.s | 0) : 0)];
   renderLobby();
 }
 function vsEnd(msg){
   if (state !== 'play') return;
   state = 'over'; beep(880, .2); setTimeout(() => beep(1175, .3), 150);
-  myRef && myRef.update({ b: boardStr(), s: score });
+  myRef && myRef.update({ b: boardStr(), s: score, l: lines });
   result = ['YOU WIN!', msg || ('SCORE ' + score + ' / RIVAL ' + (rival ? (+rival.s | 0) : 0))];
   renderLobby();
 }
 function vsTick(t){
   if (state !== 'play' || !myRef || t - lastSend < 150) return;
   const s = boardStr();
-  if (s !== lastB){ lastB = s; lastSend = t; myRef.update({ b: s, s: score }); }
+  if (s !== lastB){ lastB = s; lastSend = t; myRef.update({ b: s, s: score, l: lines }); }
 }
 
 // ---------------- main loop ----------------
@@ -607,6 +628,8 @@ window.addEventListener('beforeunload', () => { if (myRef) myRef.remove(); });
 $('nick').value = store.get('blockduel-nick') || '';
 initFirebase();
 grid = newGrid(); ui(); drawOpp();
+// 캔버스 글자(WAITING, K.O.)가 도트 글꼴로 나오도록 글꼴 로딩 후 다시 그린다
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawOpp).catch(() => {});
 const roomParam = new URLSearchParams(location.search).get('room');
 if (roomParam){ $('code').value = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); openLobby(); }
 requestAnimationFrame(t => { last = t; loop(t); });
