@@ -442,7 +442,7 @@ function renderLobby(){
   if (!code) msg = 'ENTER A CODE\nSHARE IT WITH A FRIEND';
   else if (!rival) msg = 'ROOM ' + code + '\nWAITING FOR RIVAL...';
   else if (myRr > played) msg = 'READY!\nWAITING FOR RIVAL...';
-  else msg = 'VS ' + String(rival.n || 'RIVAL').slice(0, 12) + '\n' + (rival.rr > played ? 'RIVAL IS READY!' : 'PRESS READY');
+  else msg = 'VS ' + String(rival.n || 'RIVAL').slice(0, 12) + '\n' + (rivalReady() ? 'RIVAL IS READY!' : 'PRESS READY');
   lobbyText(head + msg);
   $('rdy').disabled = !(myRef && rival && myRr <= played);
   $('cp').disabled = !code;
@@ -453,14 +453,21 @@ function readyUp(){
   myRef.update({ rr: myRr }); beep(520, .06);
   renderLobby(); tryStart();
 }
+// 상대가 "다음 판"을 준비했는지: 준비 번호(rr)가 마지막으로 시작한 판(pl)보다 크면 준비 상태.
+// 번호가 서로 정확히 같을 필요는 없다. 둘 다 준비되면 두 번호 중 큰 값으로 함께 시작하므로
+// 재입장·새로고침으로 번호가 어긋나도 양쪽이 항상 같은 판 번호(=같은 블록 순서)로 시작한다.
+function rivalReady(){ return !!rival && (rival.rr | 0) > (rival.pl | 0); }
 function tryStart(){
-  if (mode === 'vs' && state !== 'play' && rival && myRr > played && rival.rr === myRr) startVs(myRr);
+  if (mode !== 'vs' || state === 'play' || !myRef || !rival || myRr <= played) return;
+  if (rivalReady()) startVs(Math.max(myRr, rival.rr | 0));
+  // 상대가 내 준비를 보고 이미 시작했다면(준비 신호보다 시작 신호가 먼저 보이는 경우) 그 판에 합류
+  else if ((rival.pl | 0) >= myRr) startVs(rival.pl | 0);
 }
 function startVs(r){
-  played = r; rng = mulberry32(hashS(code + '|' + r));
+  played = r; myRr = r; rng = mulberry32(hashS(code + '|' + r));
   resetBoard(); seenG = 0; myGs = 0; lastB = ''; result = null;
   state = 'play'; hideOverlays(); spawn();
-  myRef.update({ pl: r, gr: r, gs: 0, ov: 0, s: 0, b: boardStr() });
+  myRef.update({ pl: r, rr: r, gr: r, gs: 0, ov: 0, s: 0, b: boardStr() });
   beep(880, .1); setTimeout(() => beep(1175, .15), 110);
 }
 function vsAfterLock(cl){
