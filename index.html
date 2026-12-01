@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>블록 듀얼</title>
+<style>
+:root{--bg:#0d0b1e;--panel:#17142e;--line:#2a2550;--text:#e8e6f5;--muted:#9a95c0;--accent:#7c5cff;--accent2:#ff5c8a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:22px;letter-spacing:.12em}
+h1 span{color:var(--accent2)}
+#netState{margin:0;color:var(--muted);font-size:12px}
+.arena{display:flex;gap:12px;justify-content:center;align-items:flex-start;margin-top:12px;flex-wrap:wrap}
+.side{display:flex;flex-direction:column;gap:10px;width:140px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+.panel h2{margin:0 0 6px;font-size:11px;letter-spacing:.15em;color:var(--muted);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats div{display:flex;justify-content:space-between}
+.stats b,#pend,#rScore{font-variant-numeric:tabular-nums}
+#pendBox b{color:var(--accent2)}
+.boardWrap{position:relative;border:2px solid var(--line);border-radius:6px;line-height:0}
+#board{width:min(240px,62vw);height:auto;display:block}
+#rival{width:100%;height:auto;display:block;border-radius:4px}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgba(10,8,24,.82);text-align:center;padding:16px;line-height:1.5}
+.overlay h2{margin:0;font-size:20px}
+.overlay p{margin:0;color:var(--muted)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:inherit;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+button.sub{background:#2e2a55}
+button:disabled{opacity:.4;cursor:default}
+.lobby{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:end;justify-content:center}
+.lobby label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:4px}
+.lobby input{font:inherit;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:130px;text-transform:none}
+#code{text-transform:uppercase}
+#lobbyMsg{width:100%;text-align:center;margin:0;color:var(--muted);min-height:1.5em}
+.touch{display:none;margin-top:14px;gap:8px;justify-content:center}
+.touch button{width:56px;height:48px;font-size:18px;background:#2e2a55;touch-action:manipulation}
+@media (pointer:coarse){.touch{display:flex}}
+.help{color:var(--muted);text-align:center;font-size:12px;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>BLOCK <span>DUEL</span></h1><p id="netState"></p></header>
+
+  <section class="arena">
+    <div class="side">
+      <div class="panel"><h2>NEXT</h2><canvas id="next" width="96" height="72"></canvas></div>
+      <div class="panel stats">
+        <div>점수 <b id="score">0</b></div>
+        <div>줄 <b id="lines">0</b></div>
+        <div>레벨 <b id="level">1</b></div>
+        <div>최고 <b id="hi">0</b></div>
+      </div>
+      <div class="panel stats" id="pendBox" hidden><div>받을 방해줄 <b id="pend">0</b></div></div>
+    </div>
+
+    <div class="boardWrap">
+      <canvas id="board" width="240" height="480"></canvas>
+      <div id="overlay" class="overlay"></div>
+    </div>
+
+    <div class="side" id="rivalSide" hidden>
+      <div class="panel">
+        <h2 id="rivalName">상대 없음</h2>
+        <canvas id="rival" width="120" height="240"></canvas>
+        <div class="stats" style="margin-top:6px"><div>점수 <b id="rScore">0</b></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lobby" id="lobby" hidden>
+    <label>닉네임<input id="nick" maxlength="12" autocomplete="off"></label>
+    <label>방 코드<input id="code" maxlength="8" autocomplete="off" placeholder="예: ABC123"></label>
+    <div class="btns">
+      <button class="sub" id="mkCode">랜덤 코드</button>
+      <button id="join">입장</button>
+      <button class="sub" id="copyLink" disabled>초대 링크 복사</button>
+      <button class="sub" id="leave">나가기</button>
+    </div>
+    <p id="lobbyMsg"></p>
+  </section>
+
+  <section class="touch" id="touch">
+    <button data-k="left">◀</button><button data-k="rot">⟳</button><button data-k="down">▼</button><button data-k="drop">⤓</button><button data-k="right">▶</button>
+  </section>
+
+  <p class="help">← → 이동 · ↑ 회전 · ↓ 천천히 내리기 · Space 바로 내리기 · P 일시정지(혼자 하기) · 두 줄 이상 지우면 상대에게 방해줄 공격</p>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+(() => {
+'use strict';
+const COLS = 10, ROWS = 20, SZ = 24;
+const SHAPES = {
+  I: [[1,1,1,1]], O: [[1,1],[1,1]], T: [[0,1,0],[1,1,1]],
+  S: [[0,1,1],[1,1,0]], Z: [[1,1,0],[0,1,1]], J: [[1,0,0],[1,1,1]], L: [[0,0,1],[1,1,1]]
+};
+const COLORS = {I:'#4cc9f0',O:'#ffd166',T:'#b388eb',S:'#06d6a0',Z:'#ef476f',J:'#4361ee',L:'#f8961e',G:'#5b5875'};
+const $ = id => document.getElementById(id);
+const bctx = $('board').getContext('2d'), nctx = $('next').getContext('2d'), rctx = $('rival').getContext('2d');
+
+// ---------- storage helpers ----------
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+};
+
+// ---------- game state ----------
+let grid, cur, nextT, bag, score = 0, lines = 0, level = 1, pend = 0;
+let state = 'title', mode = 'solo', dropAcc = 0, last = 0, paused = false;
+let rng = Math.random;
+let hi = +store.get('blockduel-hi') || 0;
+
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hashS(s){ let h = 2166136261; for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const newGrid = () => Array.from({length: ROWS}, () => Array(COLS).fill(0));
+
+function takeType(){
+  if (!bag.length){
+    bag = Object.keys(SHAPES);
+    for (let i = bag.length - 1; i > 0; i--){ const j = rng() * (i + 1) | 0; [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  }
+  return bag.pop();
+}
+function makePiece(t){ const m = SHAPES[t].map(r => r.slice()); return { t, m, x: (COLS - m[0].length) >> 1, y: 0 }; }
+function collide(p, dx = 0, dy = 0, m = p.m){
+  for (let r = 0; r < m.length; r++) for (let c = 0; c < m[r].length; c++){
+    if (!m[r][c]) continue;
+    const x = p.x + c + dx, y = p.y + r + dy;
+    if (x < 0 || x >= COLS || y >= ROWS) return true;
+    if (y >= 0 && grid[y][x]) return true;
+  }
+  return false;
+}
+const rotateM = m => m[0].map((_, c) => m.map(r => r[c]).reverse());
+function tryRotate(){
+  const m = rotateM(cur.m);
+  for (const k of [0, -1, 1, -2, 2]) if (!collide(cur, k, 0, m)){ cur.m = m; cur.x += k; return; }
+}
+function spawn(){
+  cur = makePiece(nextT); nextT = takeType(); drawNext();
+  if (collide(cur)) gameOver();
+}
+function resetGame(){
+  grid = newGrid(); bag = []; score = 0; lines = 0; level = 1; pend = 0; dropAcc = 0; paused = false;
+  nextT = takeType(); spawn(); updateStats();
+}
+function lock(){
+  let topOut = false;
+  cur.m.forEach((row, r) => row.forEach((v, c) => {
+    if (!v) return;
+    const y = cur.y + r;
+    if (y < 0) topOut = true; else grid[y][cur.x + c] = cur.t;
+  }));
+  if (topOut){ gameOver(); return; }
+  let cleared = 0;
+  for (let r = ROWS - 1; r >= 0; r--){
+    if (grid[r].every(v => v)){ grid.splice(r, 1); grid.unshift(Array(COLS).fill(0)); cleared++; r++; }
+  }
+  if (cleared){ score += [0,100,300,500,800][cleared] * level; lines += cleared; level = 1 + Math.floor(lines / 10); }
+  if (mode === 'vs') vsAfterLock(cleared);
+  if (state !== 'play') return;
+  spawn(); updateStats();
+}
+function addGarbage(n){
+  const hole = rng() * COLS | 0;
+  for (let i = 0; i < n; i++){
+    if (grid[0].some(v => v)){ gameOver(); return; }
+    grid.shift();
+    const row = Array(COLS).fill('G'); row[hole] = 0; grid.push(row);
+  }
+}
+function updateStats(){
+  $('score').textContent = score; $('lines').textContent = lines; $('level').textContent = level;
+  $('hi').textContent = hi; $('pend').textContent = pend;
+}
+
+// ---------- actions ----------
+function act(k){
+  if (state !== 'play' || paused) return;
+  if (k === 'left' && !collide(cur, -1, 0)) cur.x--;
+  else if (k === 'right' && !collide(cur, 1, 0)) cur.x++;
+  else if (k === 'rot') tryRotate();
+  else if (k === 'down'){ if (!collide(cur, 0, 1)){ cur.y++; score += 1; dropAcc = 0; updateStats(); } else lock(); }
+  else if (k === 'drop'){ while (!collide(cur, 0, 1)){ cur.y++; score += 2; } lock(); }
+}
+function gameOver(){
+  if (state !== 'play') return;
+  if (mode === 'vs'){ vsLose(); return; }
+  state = 'over';
+  if (score > hi){ hi = score; store.set('blockduel-hi', hi); }
+  updateStats();
+  showOverlay('게임 오버', ['점수 ' + score, '최고 ' + hi], [['다시 하기', startSolo], ['메인으로', toTitle, 'sub']]);
+}
+function startSolo(){ mode = 'solo'; rng = Math.random; resetGame(); state = 'play'; hideOverlay(); }
+function togglePause(){
+  if (mode !== 'solo' || state !== 'play') return;
+  paused = !paused;
+  if (paused) showOverlay('일시정지', ['P를 누르면 계속합니다'], [['계속', togglePause]]); else hideOverlay();
+}
+
+// ---------- drawing ----------
+function cell(ctx, x, y, s, col, alpha = 1){
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = col; ctx.fillRect(x * s, y * s, s, s);
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x * s, y * s, s, Math.max(2, s / 8));
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(x * s, y * s + s - Math.max(2, s / 8), s, Math.max(2, s / 8));
+  ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.strokeRect(x * s + .5, y * s + .5, s - 1, s - 1);
+  ctx.globalAlpha = 1;
+}
+function drawBg(ctx, w, h, s){
+  ctx.fillStyle = '#100d26'; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(255,255,255,.04)';
+  for (let x = s; x < w; x += s){ ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, h); ctx.stroke(); }
+  for (let y = s; y < h; y += s){ ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(w, y + .5); ctx.stroke(); }
+}
+function draw(){
+  drawBg(bctx, COLS * SZ, ROWS * SZ, SZ);
+  if (!grid) return;
+  grid.forEach((row, y) => row.forEach((v, x) => { if (v) cell(bctx, x, y, SZ, COLORS[v]); }));
+  if (cur && state === 'play'){
+    let gy = 0; while (!collide(cur, 0, gy + 1)) gy++;
+    cur.m.forEach((row, r) => row.forEach((v, c) => {
+      if (!v) return;
+      if (cur.y + r + gy >= 0) cell(bctx, cur.x + c, cur.y + r + gy, SZ, COLORS[cur.t], .22);
+      if (cur.y + r >= 0) cell(bctx, cur.x + c, cur.y + r, SZ, COLORS[cur.t]);
+    }));
+  }
+}
+function drawNext(){
+  nctx.fillStyle = '#100d26'; nctx.fillRect(0, 0, 96, 72);
+  if (!nextT) return;
+  const m = SHAPES[nextT], s = 18, ox = (96 - m[0].length * s) / 2, oy = (72 - m.length * s) / 2;
+  nctx.save(); nctx.translate(ox, oy);
+  m.forEach((row, r) => row.forEach((v, c) => { if (v) cell(nctx, c, r, s, COLORS[nextT]); }));
+  nctx.restore();
+}
+function boardStr(){
+  const a = grid.map(r => r.map(v => v || '.'));
+  if (cur && state === 'play') cur.m.forEach((row, r) => row.forEach((v, c) => {
+    const y = cur.y + r, x = cur.x + c;
+    if (v && y >= 0 && y < ROWS && x >= 0 && x < COLS) a[y][x] = cur.t;
+  }));
+  return a.map(r => r.join('')).join('');
+}
+function drawRival(){
+  drawBg(rctx, 120, 240, 12);
+  const b = rival && typeof rival.b === 'string' && rival.b.length === 200 ? rival.b : '';
+  for (let i = 0; i < b.length; i++){
+    const ch = b[i]; if (ch === '.') continue;
+    cell(rctx, i % 10, (i / 10) | 0, 12, COLORS[ch] || '#888');
+  }
+  if (rival && played && rival.ov === played){ rctx.fillStyle = 'rgba(10,8,24,.6)'; rctx.fillRect(0, 0, 120, 240); }
+  $('rivalName').textContent = rival ? String(rival.n || '상대').slice(0, 12) : '상대 없음';
+  $('rScore').textContent = rival ? (+rival.s | 0) : 0;
+}
+
+// ---------- overlay (all text via textContent) ----------
+function showOverlay(title, lines, buttons){
+  const ov = $('overlay'); ov.replaceChildren(); ov.hidden = false;
+  const h = document.createElement('h2'); h.textContent = title; ov.append(h);
+  (lines || []).forEach(t => { const p = document.createElement('p'); p.textContent = t; ov.append(p); });
+  if (buttons && buttons.length){
+    const box = document.createElement('div'); box.className = 'btns';
+    buttons.forEach(([label, fn, cls]) => {
+      const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
+      b.addEventListener('click', e => { e.stopPropagation(); fn(); }); box.append(b);
+    });
+    ov.append(box);
+  }
+}
+const hideOverlay = () => { $('overlay').hidden = true; };
+function toTitle(){
+  if (mode === 'vs') leaveRoom();
+  mode = 'solo'; state = 'title'; grid = newGrid(); cur = null;
+  $('lobby').hidden = true; $('rivalSide').hidden = true; $('pendBox').hidden = true;
+  showOverlay('BLOCK DUEL', ['혼자 하거나, 방 코드로 멀리 있는 친구와 대전하세요'], [['혼자 하기', startSolo], ['온라인 대전', openOnline, 'sub']]);
+}
+
+// ---------- online (Firebase Realtime Database) ----------
+let db = null;
+const pid = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+let playersRef = null, myRef = null, code = '', rivalId = null, rival = null;
+let played = 0, myRr = 0, seenG = 0, myGs = 0, lastSend = 0, lastB = '', lastResult = null;
+
+function initFirebase(){
+  const cfg = window.FIREBASE_CONFIG;
+  if (!window.firebase || !cfg || !cfg.apiKey || /^YOUR/.test(cfg.apiKey)){
+    $('netState').textContent = '온라인: 설정 필요 (firebase-config.js)'; return;
+  }
+  try {
+    firebase.initializeApp(cfg); db = firebase.database();
+    db.ref('.info/connected').on('value', s => { $('netState').textContent = s.val() ? '온라인: 연결됨' : '온라인: 연결 중...'; });
+  } catch (e){ console.error(e); db = null; $('netState').textContent = '온라인: 초기화 실패'; }
+}
+const lobbyMsg = t => { $('lobbyMsg').textContent = t; };
+
+function openOnline(){
+  mode = 'vs'; state = 'title'; grid = newGrid(); cur = null;
+  $('lobby').hidden = false; $('rivalSide').hidden = false; $('pendBox').hidden = false;
+  drawRival();
+  if (!db) lobbyMsg('Firebase 설정이 아직 없습니다. README의 안내대로 firebase-config.js를 채워 주세요.');
+  if (!code) showOverlay('온라인 대전', ['닉네임과 방 코드를 입력하고 입장하세요', '친구도 같은 방 코드로 들어오면 됩니다'], []);
+  else updateLobby();
+  if (!code) setTimeout(() => ($('code').value ? $('join') : $('code')).focus(), 0);
+}
+
+async function joinRoom(){
+  if (!db){ lobbyMsg('Firebase 설정이 없습니다. firebase-config.js를 채워 주세요.'); return; }
+  const c = ($('code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  if (c.length < 2){ lobbyMsg('방 코드는 영문/숫자 2~8자입니다.'); return; }
+  const nick = ($('nick').value.trim() || '플레이어').slice(0, 12);
+  store.set('blockduel-nick', nick);
+  leaveRoom();
+  lobbyMsg('입장 중...');
+  try {
+    const ref = db.ref('rooms/' + c + '/players');
+    const snap = await ref.get();
+    const others = Object.keys(snap.val() || {}).filter(k => k !== pid);
+    if (others.length >= 2){ lobbyMsg('방이 가득 찼습니다. 다른 코드를 써 주세요.'); return; }
+    code = c; playersRef = ref; myRef = ref.child(pid);
+    await myRef.onDisconnect().remove();
+    await myRef.set({ n: nick, rr: 0, pl: 0, ov: 0, gs: 0, gr: 0, s: 0, b: '' });
+    played = 0; myRr = 0; lastResult = null;
+    playersRef.on('value', onPlayers, err => lobbyMsg('연결 오류: ' + err.message));
+    $('code').value = c; $('copyLink').disabled = false;
+    history.replaceState(null, '', location.pathname + '?room=' + c);
+    lobbyMsg('방 ' + c + '에 입장했습니다.');
+  } catch (e){
+    console.error(e); code = ''; playersRef = null; myRef = null;
+    lobbyMsg('입장 실패: ' + (e && e.message ? e.message : e) + ' (데이터베이스 규칙을 확인하세요)');
+  }
+}
+
+function leaveRoom(){
+  if (playersRef) playersRef.off();
+  if (myRef){ try { myRef.onDisconnect().cancel(); myRef.remove(); } catch (e){} }
+  playersRef = null; myRef = null; code = ''; rival = null; rivalId = null; played = 0; myRr = 0;
+  $('copyLink').disabled = true;
+  if (state === 'play' && mode === 'vs') state = 'title';
+}
+
+function onPlayers(snap){
+  const all = snap.val() || {};
+  const ids = Object.keys(all).filter(k => k !== pid).sort();
+  rivalId = ids[0] || null; rival = rivalId ? all[rivalId] : null;
+  if (state === 'play' && mode === 'vs'){
+    if (!rival) vsEnd('상대가 나갔습니다');
+    else {
+      if (rival.gr === played){ const g = rival.gs | 0; if (g > seenG){ pend += g - seenG; seenG = g; updateStats(); } }
+      if (rival.ov === played) vsEnd();
+    }
+  }
+  drawRival(); updateLobby(); tryStart();
+}
+
+function updateLobby(){
+  if (mode !== 'vs' || state === 'play' || !code) return;
+  const head = lastResult ? lastResult : null;
+  if (!rival){
+    showOverlay(head ? head[0] : '방 ' + code, [...(head ? head[1] : []), '상대를 기다리는 중...', '친구에게 방 코드 ' + code + ' 를 알려 주세요'], []);
+  } else if (myRr > played){
+    showOverlay(head ? head[0] : '준비 완료', [...(head ? head[1] : []), '상대가 준비하기를 기다리는 중...'], []);
+  } else {
+    const name = String(rival.n || '상대').slice(0, 12);
+    showOverlay(head ? head[0] : '상대 입장!', [...(head ? head[1] : []), name + ' 님과 대전합니다', rival.rr > played ? '상대는 준비 완료!' : '둘 다 준비를 누르면 시작합니다'], [['준비', readyUp]]);
+  }
+}
+function readyUp(){
+  if (!myRef || !rival) return;
+  myRr = Math.max(played, rival.pl | 0) + 1;
+  myRef.update({ rr: myRr }); updateLobby(); tryStart();
+}
+function tryStart(){ if (mode === 'vs' && state !== 'play' && rival && myRr > played && rival.rr === myRr) startVs(myRr); }
+function startVs(r){
+  played = r; rng = mulberry32(hashS(code + '|' + r));
+  resetGame(); seenG = 0; myGs = 0; lastB = ''; lastResult = null;
+  state = 'play'; hideOverlay();
+  myRef.update({ pl: r, gr: r, gs: 0, ov: 0, s: 0, b: boardStr() });
+}
+function vsAfterLock(cleared){
+  let s = [0,0,1,2,4][cleared] | 0;
+  const cancel = Math.min(s, pend); pend -= cancel; s -= cancel;
+  if (s){ myGs += s; myRef && myRef.update({ gs: myGs, gr: played }); }
+  if (!cleared && pend > 0){ const n = pend; pend = 0; addGarbage(n); }
+  updateStats();
+}
+function vsLose(){
+  state = 'over';
+  myRef && myRef.update({ ov: played, b: boardStr(), s: score });
+  lastResult = ['패배', ['내 점수 ' + score + ' · 상대 ' + (rival ? (+rival.s | 0) : 0)]];
+  myRr = played; updateLobby();
+}
+function vsEnd(msg){
+  if (state !== 'play') return;
+  state = 'over';
+  lastResult = ['승리!', [msg || ('내 점수 ' + score + ' · 상대 ' + (rival ? (+rival.s | 0) : 0))]];
+  myRef && myRef.update({ b: boardStr(), s: score });
+  updateLobby();
+}
+function vsTick(t){
+  if (state !== 'play' || !myRef || t - lastSend < 150) return;
+  const b = boardStr();
+  if (b !== lastB){ lastB = b; lastSend = t; myRef.update({ b, s: score }); }
+}
+
+// ---------- main loop ----------
+function loop(t){
+  const dt = Math.min(100, t - last); last = t;
+  if (state === 'play' && !paused){
+    dropAcc += dt;
+    const speed = Math.max(80, 800 - (level - 1) * 70);
+    if (dropAcc >= speed){ dropAcc = 0; if (!collide(cur, 0, 1)) cur.y++; else lock(); }
+    if (mode === 'vs') vsTick(t);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ---------- input ----------
+const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rot', ArrowDown: 'down', ' ': 'drop', x: 'rot', X: 'rot' };
+document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT'){ if (e.key === 'Enter' && e.target.closest('#lobby')){ e.preventDefault(); joinRoom(); } return; }
+  if (KEYMAP[e.key]){ e.preventDefault(); act(KEYMAP[e.key]); return; }
+  if (e.key === 'p' || e.key === 'P') togglePause();
+  if (e.key === 'Enter'){
+    if (mode === 'solo' && (state === 'title' || state === 'over')) startSolo();
+    else if (mode === 'vs' && state !== 'play' && rival && myRr <= played) readyUp();
+  }
+});
+document.querySelectorAll('#touch button').forEach(b => {
+  let timer = null;
+  const k = b.dataset.k, repeat = k === 'left' || k === 'right' || k === 'down';
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); act(k);
+    if (repeat){ timer = setTimeout(function rep(){ act(k); timer = setTimeout(rep, 60); }, 180); }
+  });
+  const stop = () => { clearTimeout(timer); timer = null; };
+  b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop); b.addEventListener('pointercancel', stop);
+});
+$('join').addEventListener('click', joinRoom);
+$('leave').addEventListener('click', toTitle);
+$('mkCode').addEventListener('click', () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  $('code').value = Array.from(crypto.getRandomValues(new Uint8Array(6)), v => chars[v % chars.length]).join('');
+});
+$('copyLink').addEventListener('click', async () => {
+  const url = location.origin + location.pathname + '?room=' + code;
+  try { await navigator.clipboard.writeText(url); lobbyMsg('초대 링크를 복사했습니다: ' + url); }
+  catch (e){ lobbyMsg('이 링크를 친구에게 보내세요: ' + url); }
+});
+window.addEventListener('beforeunload', () => { if (myRef) myRef.remove(); });
+
+// ---------- boot ----------
+$('nick').value = store.get('blockduel-nick') || '';
+initFirebase();
+updateStats(); drawNext(); drawRival();
+const roomParam = new URLSearchParams(location.search).get('room');
+toTitle();
+if (roomParam){ $('code').value = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); openOnline(); }
+requestAnimationFrame(t => { last = t; loop(t); });
+})();
+</script>
+</body>
+</html>
