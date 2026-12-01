@@ -7,6 +7,7 @@
 <style>
 :root{--bg:#0d0b1e;--panel:#17142e;--line:#2a2550;--text:#e8e6f5;--muted:#9a95c0;--accent:#7c5cff;--accent2:#ff5c8a}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
 main{max-width:760px;margin:0 auto;padding:16px}
 header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -275,7 +276,11 @@ function showOverlay(title, lines, buttons){
     ov.append(box);
   }
 }
-const hideOverlay = () => { $('overlay').hidden = true; };
+const hideOverlay = () => {
+  $('overlay').hidden = true;
+  // 입력칸·버튼에 남은 포커스 때문에 방향키/스페이스가 게임에 안 먹는 문제 방지
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+};
 function toTitle(){
   if (mode === 'vs') leaveRoom();
   mode = 'solo'; state = 'title'; grid = newGrid(); cur = null;
